@@ -10,7 +10,7 @@
 >
 > Reference 4x Tesla P100-16GB speeds: `Qwen3.8-Flash-Next` UD-Q4_K_XL runs at 1276 tps prefill and 76-105 tps decode at 256K context with Vision; `Qwen3.8-Flash-Next` UD-IQ2_XS runs at 610 tps prefill and 101 tps decode; `GLM-5.3-Flash` Q4_K runs at 155 tps prefill and 17-21 tps decode.
 >
-> Details and benchmarks: [docs/pascal-silicon-whitepaper/README.md](docs/pascal-silicon-whitepaper/README.md) | Wide-model fork: [rgb-128/llama.cpp-p100](https://github.com/rgb-128/llama.cpp-p100)
+> Details and benchmarks: [docs/pascal-silicon-whitepaper/README.md](docs/pascal-silicon-whitepaper/README.md) | Broad GGUF fork (Gemma-4, LFM2.5, Qwen3.8/3.6, Nemotron, Inkling-2, Flint; 1.3x-4.5x over upstream): [rgb-128/llama.cpp-p100](https://github.com/rgb-128/llama.cpp-p100)
 
 <p align="center"><img src="assets/maya-logo.png" width="128" alt="Maya logo"></p>
 

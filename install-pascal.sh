@@ -47,11 +47,13 @@ echo "  Project Maya (p100-pascal-952-port) Pascal Installer"
 echo "======================================================================"
 
 # 1. Detect CPU / RAM / NUMA topology
-SOCKETS="$(lscpu 2>/dev/null | awk -F: '/^Socket\(s\):/ {gsub(/ /,"",$2); print $2}' || echo 1)"
-[[ -z "$SOCKETS" ]] && SOCKETS=1
+SOCKETS="$(lscpu 2>/dev/null | awk -F: '/^Socket\(s\):/ {gsub(/ /,"",$2); print $2}' || true)"
+[[ -z "$SOCKETS" || ! "$SOCKETS" =~ ^[0-9]+$ ]] && SOCKETS=1
 CORES="$(nproc 2>/dev/null || echo 4)"
-RAM_GIB="$(awk '/MemTotal:/ {printf "%.0f", $2/1048576}' /proc/meminfo 2>/dev/null || echo "?")"
-NUMA_NODES="$(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | wc -l || echo 1)"
+RAM_GIB="$(awk '/MemTotal:/ {printf "%.0f", $2/1048576}' /proc/meminfo 2>/dev/null || true)"
+[[ -z "$RAM_GIB" ]] && RAM_GIB="?"
+NUMA_NODES="$(find /sys/devices/system/node -maxdepth 1 -type d -name 'node[0-9]*' 2>/dev/null | wc -l || true)"
+[[ -z "$NUMA_NODES" || ! "$NUMA_NODES" =~ ^[0-9]+$ || "$NUMA_NODES" -lt 1 ]] && NUMA_NODES=1
 SIMD="SSE/Scalar"
 if grep -qE '\bavx512f\b' /proc/cpuinfo 2>/dev/null; then SIMD="AVX-512"
 elif grep -qE '\bavx2\b' /proc/cpuinfo 2>/dev/null; then SIMD="AVX2"
@@ -106,7 +108,7 @@ NVCC_BIN=""
 find_cuda12() {
     local candidates=()
     command -v nvcc >/dev/null 2>&1 && candidates+=("$(command -v nvcc)")
-    for d in /usr/local/cuda-12*/bin/nvcc /usr/local/cuda/bin/nvcc /opt/cuda/bin/nvcc; do
+    for d in /usr/local/cuda-12*/bin/nvcc /usr/bin/nvcc /usr/lib/nvidia-cuda-toolkit/bin/nvcc /usr/local/cuda/bin/nvcc /opt/cuda/bin/nvcc; do
         [[ -x "$d" ]] && candidates+=("$d")
     done
     for c in "${candidates[@]}"; do
@@ -178,6 +180,7 @@ cmake "${GEN_ARGS[@]}" \
     -B "${BUILD_DIR}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CUDA_COMPILER="${NVCC_BIN}" \
+    -DCUDAToolkit_ROOT="${CUDA_ROOT}" \
     -DSTRATA_ENABLE_CUDA=ON \
     -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCH}" \
     -DSTRATA_NATIVE_EXPERTS=ON \

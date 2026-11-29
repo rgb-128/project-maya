@@ -138,7 +138,7 @@ The Pascal port extends beyond the original GLM-5.3 kernels to full **GP100 (`sm
 
 ### Verified End-to-End Benchmarks — 4× Tesla P100-PCIE-16GB (Qwen3.8-Flash-Next UD-IQ2_XS)
 
-System: 4× Tesla P100-PCIE-16GB (`sm_60`, PCIe Gen3, clocks locked 1328/715 MHz, `MAYA_GLM_P2P=0`), Dual Xeon (Ivy Bridge, no AVX2), Vision ON (`mmproj-F16.gguf`, `3,352 MiB` free VRAM on GPU 0), **100% exact top-10 routed experts (zero TOPK truncation)**, 64K context (`--max-context 65536`, `--kv int8`, `--spec 5`, `--spec-min-p 0.70`, `--short-read 128`):
+System: 4× Tesla P100-PCIE-16GB (`sm_60`, PCIe Gen3, clocks locked 1328/715 MHz, `MAYA_GLM_P2P=0`), dual-socket AVX1 CPU (no AVX2), Vision ON (`mmproj-F16.gguf`, `3,352 MiB` free VRAM on GPU 0), **100% exact top-10 routed experts (zero TOPK truncation)**, 64K context (`--max-context 65536`, `--kv int8`, `--spec 5`, `--spec-min-p 0.70`, `--short-read 128`):
 
 | Workload | Baseline (Nov 16, exact) | Optimized (Increment 13, exact) | Gain |
 | --- | ---: | ---: | ---: |

@@ -51,10 +51,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Detect GPUs, NUMA topology, and system RAM
-AVAIL_GPUS="$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | wc -l || echo 1)"
-[[ "$AVAIL_GPUS" -lt 1 ]] && AVAIL_GPUS=1
-NUMA_NODES="$(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | wc -l || echo 1)"
-RAM_GIB="$(awk '/MemTotal:/ {printf "%.0f", $2/1048576}' /proc/meminfo 2>/dev/null || echo 64)"
+AVAIL_GPUS="$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | grep -c . || true)"
+[[ -z "$AVAIL_GPUS" || ! "$AVAIL_GPUS" =~ ^[0-9]+$ || "$AVAIL_GPUS" -lt 1 ]] && AVAIL_GPUS=1
+NUMA_NODES="$(find /sys/devices/system/node -maxdepth 1 -type d -name 'node[0-9]*' 2>/dev/null | wc -l || true)"
+[[ -z "$NUMA_NODES" || ! "$NUMA_NODES" =~ ^[0-9]+$ || "$NUMA_NODES" -lt 1 ]] && NUMA_NODES=1
+RAM_GIB="$(awk '/MemTotal:/ {printf "%.0f", $2/1048576}' /proc/meminfo 2>/dev/null || true)"
+[[ -z "$RAM_GIB" || ! "$RAM_GIB" =~ ^[0-9]+$ ]] && RAM_GIB=64
 
 CUDA_DEVS=""
 NUM_GPUS=1
