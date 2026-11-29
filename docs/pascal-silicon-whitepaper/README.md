@@ -1,8 +1,8 @@
-# Project Maya Pascal (`sm_60` / `sm_61`) Notes & Benchmarks
+# Project Maya Pascal (`sm_60` / `sm_61`) Notes, Methodology, and Benchmarks
 
-Runs large MoE models on 1 to 4 NVIDIA Pascal GPUs on Linux x86_64, single-CPU or multi-socket. Exact top-K routing is kept on all runs.
+Pascal (`sm_60` / `sm_61`) fork branched from upstream [`mw00/project-maya`](https://github.com/mw00/project-maya) tag `v1.1.64` and building directly on KaneQuah's foundational Pascal PR `#952` (full MIT credits in [NOTICE.md](../../NOTICE.md)). Runs large `>VRAM` MoE models on 1 to 4 NVIDIA Pascal GPUs on Linux x86_64, single-CPU or multi-socket, with exact top-K routing on all runs.
 
-For 4B-40B models like Qwen3.8-27B, Qwen3.6-35B, Gemma-4, LFM2.5, Nemotron-3.5-Bolt, Flint, and Inkling-2, see [rgb-128/llama.cpp-p100](https://github.com/rgb-128/llama.cpp-p100).
+For broad standard-GGUF model coverage (Gemma-4, LFM2.5, Qwen3.8/3.6, Nemotron, Flint, Inkling-2) with zero offline packing, see [rgb-128/llama.cpp-p100](https://github.com/rgb-128/llama.cpp-p100). For kernel parity tests, 20-problem deterministic math+coding evals, and 58K-218K Needle-in-a-Haystack results, see [docs/VERIFICATION.md](../VERIFICATION.md).
 
 ## Install
 
@@ -28,20 +28,33 @@ cd project-maya
 
 P2P BAR transfers are tested at startup. Boards without P2P fall back to mapped host RAM automatically.
 
+## Benchmark Methodology & Full Disclosure
+
+Unlike a generic single-file GGUF runner (`llama.cpp`), Project Maya achieves its `>VRAM` MoE speed by combining three architectural techniques that should be explicitly noted when comparing numbers across engines:
+
+1. **Offline K-major SoA expert repacking (`--pack` / `--glm-pack`):** Standard GGUF experts are repacked once offline (lossless bit-transpose, no requantization) into GP100 coalesced SoA layouts (`Q5_1`/`Q8_0`/`IQ2_XS`/etc.) alongside an optional warm-cache seed profile (`--expert-profile`).
+2. **Exact top-K routing + lossless MTP speculative verification:** All benchmarks below enforce exact top-K routing (`MAYA_GLM_RESIDENT_TOPK=0`, `MAYA_GLM_MISS_SKIP_W=0`, `MAYA_GLM_DISK_SKIP_W=0`). Speculative decoding uses MTP (`--spec 8 --spec-min-p 0.55` on Qwen with `MAYA_MTP_DVOCAB_MAX=16384`; `--spec 4` on GLM) where every drafted token is verified losslessly by the full target model.
+3. **256K streamed KV cache (`--kv int8 --kv-resident 32768`):** Keeps the active 32K KV window in VRAM while streaming evicted pages to host RAM transparently with exact attention scoring.
+
+Exact `Qwen3.8-Flash-Next` UD-Q4_K_XL 4x TP=4 flags used for verification:
+- CLI args: `--tp 4 --prefill 4096 --expert-cache auto --max-context 262144 --kv int8 --kv-resident 32768 --ple-io mmap --expert-profile <profile> --mtp <mtp_dir> --mtp-window 4096 --vision --pcie-mode dma --pcie-frac 0.0 --adapt-every 3 --adapt-swaps 96 --spec 8 --spec-min-p 0.55 --short-read 128`
+- Key env: `MAYA_P100_MMVQ=1 MAYA_P100_HFMA2=1 MAYA_MTP_DVOCAB_MAX=16384 MAYA_VERIFY_DEVICE_PLAN=1 MAYA_ARENA_NUMA=mirror MAYA_TP_NUMA=1 MAYA_TP_P2P=1 MAYA_POOL_FAST=1 MAYA_PLE_MLOCK=1 MAYA_GLM_RESIDENT_TOPK=0 MAYA_GLM_MISS_SKIP_W=0 MAYA_GLM_DISK_SKIP_W=0`
+
 ## Benchmarks
 
-Measured on 4x Tesla P100-PCIE-16GB over PCIe Gen3 x16 with dual-socket AVX1/DDR3 CPU offloading. All runs use exact top-K routing and Vision enabled where supported. All speeds are tokens per second (`tps`).
+Measured on 4x Tesla P100-PCIE-16GB (`250W`, `715 MHz` HBM2, `1328 MHz` core) over PCIe Gen3 x16 with dual-socket AVX1/DDR3 CPU offloading. All runs use exact top-K routing. All speeds are tokens per second (`tps`).
 
-| Model | Size | Mode | Prompt / Max Ctx | Prefill (tps) | Decode (tps) |
-| :--- | ---: | :--- | :--- | ---: | ---: |
-| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 TP=4, Vision | 57K / 256K | 1276.3 | 76.7 |
-| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 TP=4, Vision | 31K / 256K | 1207.8 | 75.9-99.6 |
-| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 TP=4, greedy | Short / 256K | 1207.8 | 90.4 |
-| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 layer-split | 32K / 64K | 1140.7 | 105.1 |
-| Qwen3.8-Flash-Next UD-IQ2_XS | 52 GiB | 4x P100, Vision | 15.6K / 64K | 609.8 | 101.3 |
-| GLM-5.3-Flash Q4_K | 169 GB | 4x P100, exact top-8 | 6K / 16K | 155.0 | 17.3-20.9 |
+| Model | Size | Mode | Prompt / Max Ctx | Prefill (tps) | Decode (tps) | MTP Acc / Notes |
+| :--- | ---: | :--- | :--- | ---: | ---: | :--- |
+| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 TP=4, Vision, MTP | 4-prompt std suite (`temp=0`) | 123.2-334.4 | **110.55 agg** (`93.7-130.9`) | `55.6%` acc (`719/1293`), `94.9%` cache hit |
+| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 TP=4, Vision, MTP | 218K (169K new) / 256K | **1173.2** | **82.0** | `58.8%` acc, `95.1%` cache hit, needle PASS |
+| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 TP=4, Vision, MTP | 58K / 256K | **1184.6-1357.3** | **78.4-82.5** | `62.5%` acc, 3/3 depths PASS |
+| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 TP=4, Vision, MTP | 20-problem eval (`temp=0`) | 83.6-141.0 | **99.4-133.5** | `53.6%-70.1%` acc, `97.0%` cache hit, `20/20` PASS |
+| Qwen3.8-Flash-Next UD-Q4_K_XL | 105.2 GiB | 4x P100 layer-split, MTP | 32K / 64K | 1140.7 | **105.1** | Warm cache |
+| Qwen3.8-Flash-Next UD-IQ2_XS | 52 GiB | 4x P100, Vision, MTP | 15.6K / 64K | 609.8 | **101.3** | Warm cache |
+| GLM-5.3-Flash Q4_K | 169 GB | 4x P100, exact top-8 | 6K / 16K | **155.0** | **12.3-14.2** plain / **17.3-20.9** MTP | `86.2%` depth-1 acc (`6227/7221`), `71-74%` VRAM hit |
 
-Baselines before these Pascal optimizations on the same 4x P100 setup: `Qwen3.8-Flash-Next` UD-Q4_K_XL ran at 345-632 tps prefill and 34.7 tps warm decode; `Qwen3.8-Flash-Next` UD-IQ2_XS ran at 187 tps prefill and 29.7 tps decode; `GLM-5.3-Flash` Q4_K ran at 1.7 tps prefill and 2.0 tps decode in `llama.cpp` or 5.6 tps decode in stock Maya.
+Baselines before these Pascal optimizations on the same 4x P100 setup: `Qwen3.8-Flash-Next` UD-Q4_K_XL ran at 345-632 tps prefill and 34.7 tps warm decode; `Qwen3.8-Flash-Next` UD-IQ2_XS ran at 187 tps prefill and 29.7 tps decode; `GLM-5.3-Flash` Q4_K ran at 1.7 tps prefill and 2.0 tps decode in stock `llama.cpp` or 5.6 tps decode in stock Maya.
 
 ## Measured hardware ceilings
 
